@@ -9,21 +9,19 @@ __all__ = ["Account", "random_key"]
 
 
 def random_key():
-    """本物と同じ GUID 形式の backup_key をランダム生成する。"""
     return str(uuid.uuid4())
 
 
 class Account:
     def __init__(self, user_id, key=None, pw=None):
         self.user_id = int(user_id)
-        self.key = key            # backup_key (GUID形式)
+        self.key = key
         self._pw = pw
         self._cli = BokukoroClient(user_id=self.user_id)
         self._save = SaveData({})
 
     @property
     def pw(self):
-        """引き継ぎパスワード (key の先頭8文字)。"""
         return self.key[:8] if self.key else self._pw
 
     @classmethod
@@ -48,26 +46,10 @@ class Account:
         res = acc._cli.save_migrate(pw)
         if not (isinstance(res, dict) and res.get("data")):
             raise RuntimeError(f"引き継ぎ失敗: {res}")
-        
-        # レスポンスにバックアップキーが含まれていればそれを優先して保持する
-        # (これがないと save() 時に新しいキーが生成されて別データとして保存されてしまう)
-        if res.get("backup_key"):
-            acc.key = res.get("backup_key")
-        else:
-            # backup_key がレスポンスに無い場合は、migrate 後も元のキーを
-            # 推測または維持する必要がある。もしパスワードと紐づくキーが
-            # 別途必要ならここで保持する。
-            # 通常、migrateでpwから取得した場合、新しいkeyが発行されるか
-            # 元のGUIDが返る。返らない場合は環境依存。
-            # ここではダミーとして既存のpw先頭8文字から始まるキーを復元できないため、
-            # 呼び出し側で acc.key を明示指定するか、レスポンスを確認する。
-            pass
-
         acc._save = SaveData.from_b64(res["data"])
         return acc
 
     def save(self):
-        """サーバへアップロード。key が無ければ自動生成される。"""
         if not self.key:
             self.key = random_key()
         self._cli.save_backup(self.key, self._save.data)
@@ -81,6 +63,9 @@ class Account:
 
     def set_money(self, kind, num, dungeon=1):
         self._save.set_game_money(kind, num, dungeon)
+
+    def add_money(self, kind, delta, dungeon=1):
+        return self._save.add_game_money(kind, delta, dungeon)
 
     def get_stage(self, dungeon=1):
         return self._save.get_value(key_current_stage(dungeon))
