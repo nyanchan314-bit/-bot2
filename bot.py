@@ -12,7 +12,6 @@ DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 MONEY_TYPES = ["MONEY", "IAP_ITEM", "RELIC", "GOD_JUICE", "DUNGEON_PT", "GOD_BALL", "VIP_PT"]
 STATS = ["attack", "money", "critical"]
 
-# ログイン状態を保持するグローバル変数
 CURRENT_USER_ID = None
 CURRENT_PW = None
 CURRENT_KEY = None
@@ -52,9 +51,7 @@ def apply_all_items(acc, max_num=9999, id_range=range(1, 1000)):
         acc._save.set_servant_awake_lv(iid, max_num)
 
 def apply_story_skip(acc):
-    """既存のSTORY関連キーを走査し、フラグや進行カウンタを最大にする"""
     sd = acc._save
-    # 1. 既存の STORY を含むキーをすべてTrueまたは最大値に
     for k in sd.find("STORY"):
         tag = sd.get_type(k)
         val = sd.get_value(k)
@@ -62,10 +59,13 @@ def apply_story_skip(acc):
             sd.set_value(k, True)
         elif tag == "int" or isinstance(val, int):
             sd.set_value(k, 999)
-    # 2. 推定キー形式のバックアップとして 1..999 のフラグも立てる
     for sid in range(1, 1000):
         sd.set_story_flag(sid, dungeon_id=1, flag=True)
         sd.set_story_flag(sid, dungeon_id=2, flag=True)
+    for k in sd.find("PLAYER_STAGE_COUNT", "STAGE_COUNT", "STORY_COUNT"):
+        sd.set_value(k, 999999)
+    if sd.has("CURRENT_PLAYER_STAGE_COUNT_SAVE_KEY"):
+        sd.set_value("CURRENT_PLAYER_STAGE_COUNT_SAVE_KEY", 999999)
 
 def apply_all_clear(acc, stage=999, money=999999999):
     acc.set_stage(stage)
@@ -247,7 +247,7 @@ async def allitems(interaction: discord.Interaction):
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
-@bot.tree.command(name="findstory", description="セーブ内のストーリー進行キーを検索")
+@bot.tree.command(name="findstory", description="ストーリー進行キーを検索")
 async def findstory(interaction: discord.Interaction):
     if not is_owner(interaction) or not require_login(interaction):
         await interaction.response.send_message("ログインが必要です", ephemeral=True)
@@ -256,11 +256,16 @@ async def findstory(interaction: discord.Interaction):
     try:
         acc = await asyncio.to_thread(load_account)
         sd = acc._save
-        keys = sd.find("STORY", "TUTORIAL", "PROLOGUE", "CHAPTER", "SCENARIO", "CURRENT_STAGE_COUNT")
-        lines = []
-        for k in keys[:100]:
-            lines.append(f"{k} [{sd.get_type(k)}] = {sd.get_value(k)}")
-        msg = "\n".join(lines) if lines else "該当キーが見つかりません"
+        blocks = []
+        for kw in ("STORY_FLAG", "STORY", "TUTORIAL", "PROLOGUE", "CHAPTER", "SCENARIO", "STAGE_COUNT"):
+            ks = sd.find(kw)
+            lines = [f"■ {kw}: {len(ks)}件"]
+            for k in ks[:15]:
+                lines.append(f"  {k} = {sd.get_value(k)}")
+            if len(ks) > 15:
+                lines.append(f"  ...他 {len(ks)-15}件")
+            blocks.append("\n".join(lines))
+        msg = "\n".join(blocks)
         if len(msg) > 1900:
             msg = msg[:1900] + "\n...(省略)"
         await interaction.followup.send(f"```\n{msg}\n```", ephemeral=True)
@@ -280,7 +285,6 @@ async def setkey(interaction: discord.Interaction, key: str, value: str):
         if not sd.has(key):
             await interaction.followup.send(f"キーが存在しません: `{key}`", ephemeral=True)
             return
-        # 元の型に合わせて変換
         tag = sd.get_type(key)
         if tag == "int":
             val = int(value)
