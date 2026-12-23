@@ -51,21 +51,56 @@ def apply_all_items(acc, max_num=9999, id_range=range(1, 1000)):
         acc._save.set_servant_awake_lv(iid, max_num)
 
 def apply_story_skip(acc):
+    """ストーリーを完全に消化済みにして無効化する"""
     sd = acc._save
+    # 既存のSTORY関連キーをすべてTrueまたは最大値に
     for k in sd.find("STORY"):
         tag = sd.get_type(k)
         val = sd.get_value(k)
         if tag == "bool" or isinstance(val, bool):
             sd.set_value(k, True)
         elif tag == "int" or isinstance(val, int):
-            sd.set_value(k, 999)
-    for sid in range(1, 1000):
+            sd.set_value(k, 999999)
+
+    # 存在するストーリーフラグを消化済みにする（過剰生成を防ぐため既存のキーのみ対象にし、1..100程度の現実的な範囲に絞る）
+    # ※前回1..999で1998件生成されたため、既存フラグを優先しつつ最低限の範囲に留める
+    for sid in range(1, 100):
         sd.set_story_flag(sid, dungeon_id=1, flag=True)
         sd.set_story_flag(sid, dungeon_id=2, flag=True)
-    for k in sd.find("PLAYER_STAGE_COUNT", "STAGE_COUNT", "STORY_COUNT"):
-        sd.set_value(k, 999999)
+
+    # 進行カウンタ・プレイログを最大に
+    for k in sd.find("PLAYER_STAGE_COUNT", "STAGE_COUNT", "STORY_COUNT", "PLAY_LOG"):
+        tag = sd.get_type(k)
+        if tag == "int" or isinstance(sd.get_value(k), int):
+            sd.set_value(k, 999999)
+        elif tag == "bool" or isinstance(sd.get_value(k), bool):
+            sd.set_value(k, True)
+
+    # 既知の進行系キー
     if sd.has("CURRENT_PLAYER_STAGE_COUNT_SAVE_KEY"):
         sd.set_value("CURRENT_PLAYER_STAGE_COUNT_SAVE_KEY", 999999)
+    if sd.has("PLAY_LOG_SAVE_KEYMAX_STAGE"):
+        sd.set_value("PLAY_LOG_SAVE_KEYMAX_STAGE", 999999)
+    if sd.has("BOUNTY_ENEMY_DEFEAT_COUNT_SAVE_KEY"):
+        sd.set_value("BOUNTY_ENEMY_DEFEAT_COUNT_SAVE_KEY", 999999)
+
+def cleanup_extra_story_flags(acc, keep_max_id=50):
+    """大量生成された不要なSTORY_FLAGキーを整理する"""
+    sd = acc._save
+    remove_keys = []
+    for k in sd.keys():
+        if k.startswith("STORY_FLAG_SAVE_KEY_"):
+            parts = k.split("_")
+            if len(parts) >= 6:
+                try:
+                    sid = int(parts[4])
+                    if sid > keep_max_id:
+                        remove_keys.append(k)
+                except ValueError:
+                    pass
+    for k in remove_keys:
+        sd.delete(k)
+    return len(remove_keys)
 
 def apply_all_clear(acc, stage=999, money=999999999):
     acc.set_stage(stage)
@@ -75,6 +110,7 @@ def apply_all_clear(acc, stage=999, money=999999999):
         acc.set_player_lv(s, 9999)
     acc.set("BOUNTY_ENEMY_DEFEAT_COUNT_SAVE_KEY", 999999)
     apply_story_skip(acc)
+    cleanup_extra_story_flags(acc, keep_max_id=50)
     apply_all_items(acc)
 
 async def save_and_report(acc, interaction, message_prefix):
@@ -230,6 +266,7 @@ async def skipstory(interaction: discord.Interaction):
     try:
         acc = await asyncio.to_thread(load_account)
         apply_story_skip(acc)
+        cleanup_extra_story_flags(acc, keep_max_id=50)
         await save_and_report(acc, interaction, "ストーリーを全スキップしました")
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
