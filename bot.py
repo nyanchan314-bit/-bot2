@@ -3,6 +3,7 @@ import asyncio
 import discord
 from discord import app_commands
 from bokukoro3 import Account
+from save_editor import key_current_stage, key_max_stage
 
 OWNER_ID = int(os.environ["OWNER_DISCORD_ID"])
 GAME_USER_ID = int(os.environ["GAME_USER_ID"])
@@ -39,21 +40,6 @@ async def status(interaction: discord.Interaction):
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
-@bot.tree.command(name="money", description="コインを設定")
-@app_commands.describe(amount="設定するコイン数")
-async def money(interaction: discord.Interaction, amount: int):
-    if not is_owner(interaction):
-        await interaction.response.send_message("許可されていません", ephemeral=True)
-        return
-    await interaction.response.defer(ephemeral=True)
-    try:
-        acc = await asyncio.to_thread(load_account)
-        acc.set_money("MONEY", amount)
-        await asyncio.to_thread(acc.save)
-        await interaction.followup.send(f"コインを {amount} に設定しました", ephemeral=True)
-    except Exception as e:
-        await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
-
 @bot.tree.command(name="stage", description="ステージを設定")
 @app_commands.describe(num="設定するステージ")
 async def stage(interaction: discord.Interaction, num: int):
@@ -65,7 +51,49 @@ async def stage(interaction: discord.Interaction, num: int):
         acc = await asyncio.to_thread(load_account)
         acc.set_stage(num)
         await asyncio.to_thread(acc.save)
-        await interaction.followup.send(f"ステージを {num} に設定しました", ephemeral=True)
+        # 保存後に再取得して確認
+        acc2 = await asyncio.to_thread(load_account)
+        await interaction.followup.send(
+            f"ステージを {num} に設定しました\n"
+            f"(再取得確認: {acc2.get_stage()})",
+            ephemeral=True
+        )
+    except Exception as e:
+        await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
+
+@bot.tree.command(name="debug", description="セーブの内部キーを確認")
+async def debug(interaction: discord.Interaction):
+    if not is_owner(interaction):
+        await interaction.response.send_message("許可されていません", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        acc = await asyncio.to_thread(load_account)
+        sd = acc._save
+
+        cur1 = sd.get_value(key_current_stage(1))
+        max1 = sd.get_value(key_max_stage(1))
+        cur0 = sd.get_value(key_current_stage(0))
+        max0 = sd.get_value(key_max_stage(0))
+
+        # ステージ関連キーを全部拾う
+        stage_keys = sd.find("STAGE")
+        lines = []
+        lines.append(f"USER_ID: {sd.get_value('USER_ID_SAVE_KEY')}")
+        lines.append(f"CURRENT_STAGE(d1): {cur1}")
+        lines.append(f"MAX_STAGE(d1): {max1}")
+        lines.append(f"CURRENT_STAGE(d0): {cur0}")
+        lines.append(f"MAX_STAGE(d0): {max0}")
+        lines.append("--- STAGE系キー ---")
+        for k in stage_keys[:30]:
+            lines.append(f"{k} [{sd.get_type(k)}] = {sd.get_value(k)}")
+        if len(stage_keys) > 30:
+            lines.append(f"...他 {len(stage_keys)-30} キー")
+
+        msg = "\n".join(lines)
+        if len(msg) > 1900:
+            msg = msg[:1900] + "\n...(省略)"
+        await interaction.followup.send(f"```\n{msg}\n```", ephemeral=True)
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
