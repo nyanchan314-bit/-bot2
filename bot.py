@@ -11,6 +11,7 @@ GAME_USER_ID = int(os.environ["GAME_USER_ID"])
 GAME_PW = os.environ["GAME_PW"]
 
 MONEY_TYPES = ["MONEY", "IAP_ITEM", "RELIC", "GOD_JUICE", "DUNGEON_PT", "GOD_BALL", "VIP_PT"]
+STATS = ["attack", "money", "critical"]
 
 class MyBot(discord.Client):
     def __init__(self):
@@ -30,8 +31,15 @@ def is_owner(interaction: discord.Interaction) -> bool:
 def load_account():
     return Account.load_pw(GAME_USER_ID, GAME_PW)
 
+def apply_all_clear(acc, stage=999, money=999999999):
+    acc.set_stage(stage)
+    for t in MONEY_TYPES:
+        acc.set_money(t, money if t in ("MONEY", "IAP_ITEM") else 999999)
+    for s in STATS:
+        acc.set_player_lv(s, 9999)
+    acc.set("BOUNTY_ENEMY_DEFEAT_COUNT_SAVE_KEY", 999999)
+
 async def save_and_report(acc, interaction, message_prefix):
-    """新しいキーで保存し、引き継ぎ情報を返す共通処理"""
     if not acc.key:
         acc.new_key()
     await asyncio.to_thread(acc.save)
@@ -79,7 +87,7 @@ async def stage(interaction: discord.Interaction, num: int):
 
 @bot.tree.command(name="money", description="通貨を設定または加算")
 @app_commands.describe(
-    kind="通貨種別 (MONEYなど)",
+    kind="通貨種別",
     amount="設定する値、または加算する値",
     add="Trueなら加算、Falseなら上書き設定"
 )
@@ -104,7 +112,7 @@ async def money(interaction: discord.Interaction, kind: app_commands.Choice[str]
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
-@bot.tree.command(name="create", description="新規アカウントを作成")
+@bot.tree.command(name="create", description="全クリ状態の新規アカウントを作成")
 async def create(interaction: discord.Interaction):
     if not is_owner(interaction):
         await interaction.response.send_message("許可されていません", ephemeral=True)
@@ -112,14 +120,31 @@ async def create(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     try:
         acc = await asyncio.to_thread(Account.create)
+        apply_all_clear(acc)
+        await asyncio.to_thread(acc.save)
         await interaction.followup.send(
-            f"新規アカウントを作成しました\n"
+            f"全クリ状態の新規アカウントを作成しました\n"
             f"ユーザーID: `{acc.user_id}`\n"
             f"パスワード: `{acc.pw}`\n"
             f"backup_key: `{acc.key}`\n"
-            f"⚠️ この情報は厳重に保管し、Railwayの `GAME_USER_ID` と `GAME_PW` をこの値に更新してください",
+            f"⚠️ ゲームのデータ復元からこのパスワードで引き継いでください\n"
+            f"⚠️ Railwayの GAME_USER_ID / GAME_PW も更新してください",
             ephemeral=True
         )
+    except Exception as e:
+        await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
+
+@bot.tree.command(name="god", description="現在のアカウントを全クリ状態に設定")
+@app_commands.describe(stage="設定するステージ（既定: 999）", money="コイン（既定: 999999999）")
+async def god(interaction: discord.Interaction, stage: int = 999, money: int = 999999999):
+    if not is_owner(interaction):
+        await interaction.response.send_message("許可されていません", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        acc = await asyncio.to_thread(load_account)
+        apply_all_clear(acc, stage, money)
+        await save_and_report(acc, interaction, f"全クリ状態に設定しました (stage={stage}, money={money})")
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
