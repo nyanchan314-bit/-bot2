@@ -38,6 +38,9 @@ def apply_all_clear(acc, stage=999, money=999999999):
     for s in STATS:
         acc.set_player_lv(s, 9999)
     acc.set("BOUNTY_ENEMY_DEFEAT_COUNT_SAVE_KEY", 999999)
+    # ストーリーフラグを全スキップ（1〜999）
+    for sid in range(1, 1000):
+        acc._save.set_story_flag(sid, dungeon_id=1, flag=True)
 
 async def save_and_report(acc, interaction, message_prefix):
     if not acc.key:
@@ -148,6 +151,20 @@ async def god(interaction: discord.Interaction, stage: int = 999, money: int = 9
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
+@bot.tree.command(name="skipstory", description="ストーリーを全スキップする")
+async def skipstory(interaction: discord.Interaction):
+    if not is_owner(interaction):
+        await interaction.response.send_message("許可されていません", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        acc = await asyncio.to_thread(load_account)
+        for sid in range(1, 1000):
+            acc._save.set_story_flag(sid, dungeon_id=1, flag=True)
+        await save_and_report(acc, interaction, "ストーリーを全スキップしました")
+    except Exception as e:
+        await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
+
 @bot.tree.command(name="debug", description="セーブの内部キーを確認")
 async def debug(interaction: discord.Interaction):
     if not is_owner(interaction):
@@ -163,6 +180,10 @@ async def debug(interaction: discord.Interaction):
             f"MAX_STAGE(d1): {sd.get_value(key_max_stage(1))}",
             f"acc.key: {acc.key}",
         ]
+        story_keys = sd.find("STORY")
+        lines.append(f"STORY keys ({len(story_keys)}):")
+        for k in story_keys[:20]:
+            lines.append(f"  {k} = {sd.get_value(k)}")
         c = BokukoroClient(user_id=GAME_USER_ID)
         raw = await asyncio.to_thread(c.save_migrate, GAME_PW)
         keys = list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__
