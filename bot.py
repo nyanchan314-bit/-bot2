@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from bokukoro3 import Account
 from save_editor import key_current_stage, key_max_stage
+from client import BokukoroClient
 
 OWNER_ID = int(os.environ["OWNER_DISCORD_ID"])
 GAME_USER_ID = int(os.environ["GAME_USER_ID"])
@@ -51,11 +52,11 @@ async def stage(interaction: discord.Interaction, num: int):
         acc = await asyncio.to_thread(load_account)
         acc.set_stage(num)
         await asyncio.to_thread(acc.save)
-        # 保存後に再取得して確認
         acc2 = await asyncio.to_thread(load_account)
         await interaction.followup.send(
             f"ステージを {num} に設定しました\n"
-            f"(再取得確認: {acc2.get_stage()})",
+            f"再取得確認: {acc2.get_stage()}\n"
+            f"使用キー: {acc.key}",
             ephemeral=True
         )
     except Exception as e:
@@ -71,24 +72,20 @@ async def debug(interaction: discord.Interaction):
         acc = await asyncio.to_thread(load_account)
         sd = acc._save
 
-        cur1 = sd.get_value(key_current_stage(1))
-        max1 = sd.get_value(key_max_stage(1))
-        cur0 = sd.get_value(key_current_stage(0))
-        max0 = sd.get_value(key_max_stage(0))
-
-        # ステージ関連キーを全部拾う
-        stage_keys = sd.find("STAGE")
         lines = []
         lines.append(f"USER_ID: {sd.get_value('USER_ID_SAVE_KEY')}")
-        lines.append(f"CURRENT_STAGE(d1): {cur1}")
-        lines.append(f"MAX_STAGE(d1): {max1}")
-        lines.append(f"CURRENT_STAGE(d0): {cur0}")
-        lines.append(f"MAX_STAGE(d0): {max0}")
-        lines.append("--- STAGE系キー ---")
-        for k in stage_keys[:30]:
-            lines.append(f"{k} [{sd.get_type(k)}] = {sd.get_value(k)}")
-        if len(stage_keys) > 30:
-            lines.append(f"...他 {len(stage_keys)-30} キー")
+        lines.append(f"CURRENT_STAGE(d1): {sd.get_value(key_current_stage(1))}")
+        lines.append(f"MAX_STAGE(d1): {sd.get_value(key_max_stage(1))}")
+        lines.append(f"acc.key: {acc.key}")
+        
+        c = BokukoroClient(user_id=GAME_USER_ID)
+        raw = await asyncio.to_thread(c.save_migrate, GAME_PW)
+        keys = list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__
+        lines.append(f"save_migrate keys: {keys}")
+        if isinstance(raw, dict):
+            for k in ("backup_key", "key", "version", "result_code"):
+                if k in raw:
+                    lines.append(f"  {k}: {raw[k]}")
 
         msg = "\n".join(lines)
         if len(msg) > 1900:
