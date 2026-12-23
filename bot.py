@@ -51,12 +51,24 @@ async def stage(interaction: discord.Interaction, num: int):
     try:
         acc = await asyncio.to_thread(load_account)
         acc.set_stage(num)
+        
+        # key が None なので新しい backup_key を発行
+        if not acc.key:
+            acc.new_key()
+            
         await asyncio.to_thread(acc.save)
-        acc2 = await asyncio.to_thread(load_account)
+        
+        # 新しいキーで再取得確認
+        acc2 = await asyncio.to_thread(Account.load, GAME_USER_ID, acc.key)
+        check_stage = acc2.get_stage()
+
         await interaction.followup.send(
             f"ステージを {num} に設定しました\n"
-            f"再取得確認: {acc2.get_stage()}\n"
-            f"使用キー: {acc.key}",
+            f"再取得確認: {check_stage}\n"
+            f"【新しい引き継ぎ情報】\n"
+            f"パスワード: `{acc.pw}`\n"
+            f"backup_key: `{acc.key}`\n"
+            f"⚠️ ゲームを起動し、データ復元からこのパスワードを入力して引き継ぎ直してください",
             ephemeral=True
         )
     except Exception as e:
@@ -77,7 +89,7 @@ async def debug(interaction: discord.Interaction):
         lines.append(f"CURRENT_STAGE(d1): {sd.get_value(key_current_stage(1))}")
         lines.append(f"MAX_STAGE(d1): {sd.get_value(key_max_stage(1))}")
         lines.append(f"acc.key: {acc.key}")
-        
+
         c = BokukoroClient(user_id=GAME_USER_ID)
         raw = await asyncio.to_thread(c.save_migrate, GAME_PW)
         keys = list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__
