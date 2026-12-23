@@ -31,16 +31,32 @@ def is_owner(interaction: discord.Interaction) -> bool:
 def load_account():
     return Account.load_pw(GAME_USER_ID, GAME_PW)
 
+def apply_all_items(acc, max_num=9999, id_range=range(1, 1000)):
+    """全アイテム・素材・下僕・アーティファクトをカンスト"""
+    for iid in id_range:
+        acc._save.set_item_num(iid, max_num)
+        acc._save.set_material_num(iid, max_num)
+        acc._save.set_artifact_lv(iid, max_num)
+        acc._save.set_artifact_mix_count(iid, max_num)
+        acc._save.set_servant_piece_num(iid, max_num)
+        acc._save.set_servant_lv(iid, max_num)
+        acc._save.set_servant_awake_lv(iid, max_num)
+
+def apply_story_skip(acc, id_range=range(1, 1000), dungeon_id=1):
+    """ストーリーフラグを全スキップ"""
+    for sid in id_range:
+        acc._save.set_story_flag(sid, dungeon_id=dungeon_id, flag=True)
+
 def apply_all_clear(acc, stage=999, money=999999999):
+    """アカウントを全クリ状態にする"""
     acc.set_stage(stage)
     for t in MONEY_TYPES:
         acc.set_money(t, money if t in ("MONEY", "IAP_ITEM") else 999999)
     for s in STATS:
         acc.set_player_lv(s, 9999)
     acc.set("BOUNTY_ENEMY_DEFEAT_COUNT_SAVE_KEY", 999999)
-    # ストーリーフラグを全スキップ（1〜999）
-    for sid in range(1, 1000):
-        acc._save.set_story_flag(sid, dungeon_id=1, flag=True)
+    apply_story_skip(acc)
+    apply_all_items(acc)
 
 async def save_and_report(acc, interaction, message_prefix):
     if not acc.key:
@@ -159,9 +175,21 @@ async def skipstory(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     try:
         acc = await asyncio.to_thread(load_account)
-        for sid in range(1, 1000):
-            acc._save.set_story_flag(sid, dungeon_id=1, flag=True)
+        apply_story_skip(acc)
         await save_and_report(acc, interaction, "ストーリーを全スキップしました")
+    except Exception as e:
+        await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
+
+@bot.tree.command(name="allitems", description="全アイテム・素材・下僕をカンスト")
+async def allitems(interaction: discord.Interaction):
+    if not is_owner(interaction):
+        await interaction.response.send_message("許可されていません", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    try:
+        acc = await asyncio.to_thread(load_account)
+        apply_all_items(acc)
+        await save_and_report(acc, interaction, "全アイテム・素材・下僕をカンストしました")
     except Exception as e:
         await interaction.followup.send(f"エラー: {type(e).__name__}: {e}", ephemeral=True)
 
@@ -184,6 +212,11 @@ async def debug(interaction: discord.Interaction):
         lines.append(f"STORY keys ({len(story_keys)}):")
         for k in story_keys[:20]:
             lines.append(f"  {k} = {sd.get_value(k)}")
+        for prefix in ("ITEM_HAVE_NUM", "MATERIAL_NUM", "SERVANT_LV", "ARTIFACT_LV"):
+            ks = sd.find(prefix)
+            lines.append(f"{prefix} keys: {len(ks)}")
+            for k in ks[:10]:
+                lines.append(f"  {k} = {sd.get_value(k)}")
         c = BokukoroClient(user_id=GAME_USER_ID)
         raw = await asyncio.to_thread(c.save_migrate, GAME_PW)
         keys = list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__
